@@ -1,0 +1,20 @@
+{
+  "name": "itqa-group33-automation",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "smoke:api": "cucumber-js --profile smoke_api --format progress --format json:reports/smoke-api.json",
+    "smoke:ui": "cucumber-js --profile smoke_ui --format progress --format json:reports/smoke-ui.json",
+    "member": "node scripts/run-member.cjs",
+    "group": "node scripts/run-group.cjs"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "12.2.0",
+    "@types/node": "22.15.30",
+    "dotenv": "16.6.1",
+    "playwright": "1.57.0",
+    "ts-node": "10.9.2",
+    "typescript": "5.9.3"
+  }
+}
