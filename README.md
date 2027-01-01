@@ -6,7 +6,7 @@ Shared TypeScript, Cucumber.js and Playwright foundation for the QA Training App
 
 Run the lecturer-provided Task 3 JAR **outside this Git repository** with an isolated test database and local application configuration. Never commit the JAR, actual `application.yml`, credentials or tokens. The M01 runtime is stored outside Git in `M01_Workspace/Local_Runtime`. Confirm health before testing.
 
-Copy `.env.example` to `.env` and set `BASE_URL` to the running application. M01 currently uses `http://localhost:8083`. The default browser channel is installed Google Chrome; set `BROWSER_CHANNEL=chromium` after installing Playwright Chromium if Chrome is unavailable. Do not put secrets in features or reports.
+Copy `.env.example` to `.env` and set `BASE_URL` to the running application. M01 currently uses `http://localhost:8083`; use the URL and port for the application instance you actually start. M06 catalog scenarios create and delete their category and plant fixtures through the Admin App, so set `ADMIN_USERNAME` and `ADMIN_PASSWORD` locally. The default browser channel is installed Google Chrome; set `BROWSER_CHANNEL=chromium` after installing Playwright Chromium if Chrome is unavailable. Do not put credentials or tokens in features or reports.
 
 ## Install and verify
 
@@ -32,6 +32,10 @@ npm run group
 ```
 
 Replace M01 with M02 through M06. Group execution runs members sequentially with separate JSON and HTML reports under `reports/<member>/`. Failure screenshots are attached to Cucumber output and saved under `screenshots/`. Generated evidence is ignored by Git.
+
+M06 registration tests create Client accounts that cannot be deleted through the application. Run them against a disposable test database and restore/reset that database before repeating the registration suite. M06 catalog scenarios require an initially empty categories and plants list; they create fixtures for each scenario and remove them afterward. Both M06 profiles use Playwright, including the API profile, because fixture setup and cleanup use the Admin App.
+
+M06 scenarios are grouped with `@registration`, `@pagination_search`, `@filter_sort` and `@stock` tags. Run one section at a time with, for example, `npx cucumber-js --profile M06_API --tags '@pagination_search'` or `npx cucumber-js --profile M06_UI --tags '@pagination_search'`.
 
 ## Structure and ownership
 
