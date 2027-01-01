@@ -9,3 +9,5 @@ Set these in a local ignored `.env` file or the process environment. Do not comm
 
 The automation reads these values at runtime. It does not save credentials or tokens in Cucumber attachments.
 
+
+- `M01_EVIDENCE_DIR` - absolute path outside Git for genuine UI screenshots and per-case evidence. Batch 04 uses this for Playwright captures.
