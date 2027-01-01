@@ -132,7 +132,7 @@ Given('M01-API-010 uses the authorized seeded Client substitution and Snake Plan
   function (this: M01World) {
     return prepare(this, async () => {
       await admin(this);
-      await seededClient(this);
+      await seededClient(this, 'M01-API-010');
       state(this).values.snake = await plant(this, 'Snake Plant', 500, 10);
       await note(this, { purpose: 'Identity-independent authorized substitution',
         workbookClient: 'client_qa01', actualClient: 'user', caseId: 'M01-API-010' });
@@ -143,3 +143,4 @@ When("I request that plant's Client buy-info", async function (this: M01World) {
   s.values.response = await api(this, 'GET',
     '/api/client/plants/' + s.values.snake.id + '/buy-info', s.client);
 });
+

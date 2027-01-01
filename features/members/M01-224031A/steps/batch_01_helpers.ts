@@ -149,14 +149,14 @@ export async function cleanup(w: M01World): Promise<void> {
     }
   } finally { await ctx.dispose(); }
 }
-export async function seededClient(w: M01World): Promise<void> {
+export async function seededClient(w: M01World, caseId: string): Promise<void> {
   const username = process.env.M01_DEFAULT_CLIENT_USERNAME;
   const password = process.env.M01_DEFAULT_CLIENT_PASSWORD;
   if (username !== 'user' || !password)
     throw new Blocked('Authorized seeded Client user credentials are unavailable');
   const r = await api(w, 'POST', '/api/client/public/auth/login',
     undefined, { username, password }, false);
-  await note(w, { purpose: 'Authorized M01-API-010 Client fixture substitution',
+  await note(w, { purpose: 'Authorized Client fixture substitution', caseId,
     originalWorkbookClient: 'client_qa01', actualClient: 'user',
     httpStatus: r.status, tokenReturned: !!r.body?.data?.token });
   if (r.status !== 200 || !r.body?.data?.token)
@@ -164,3 +164,4 @@ export async function seededClient(w: M01World): Promise<void> {
   state(w).client = r.body.data.token;
   state(w).clientName = 'user';
 }
+
