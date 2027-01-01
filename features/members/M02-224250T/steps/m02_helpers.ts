@@ -14,22 +14,39 @@ export type CategoryRecord = {
   [key: string]: unknown;
 };
 
+export type PlantRecord = {
+  id: number;
+  name: string;
+  categoryId: number;
+  price: number;
+  quantity: number;
+  [key: string]: unknown;
+};
+
 export type M02State = {
   adminToken?: string;
   createdCategoryIds: number[];
+  createdPlantIds: number[];
+  uiCreatedCategoryNames: string[];
   mainCategory?: CategoryRecord;
   subCategory?: CategoryRecord;
   lastResponse?: ApiResult;
+  values: Record<string, any>;
 };
 
 export type M02World = ScenarioWorld & {
   m02?: M02State;
 };
 
-const SAFE_STALE_CHILD_NAMES = new Set(['cactus', 'mini']);
+const SAFE_STALE_CHILD_NAMES = new Set(['cactus', 'mini', 'trees']);
 
 export function state(w: M02World): M02State {
-  return (w.m02 ??= { createdCategoryIds: [] });
+  return (w.m02 ??= {
+    createdCategoryIds: [],
+    createdPlantIds: [],
+    uiCreatedCategoryNames: [],
+    values: {},
+  });
 }
 
 export async function attachNote(w: M02World, data: unknown): Promise<void> {
@@ -42,6 +59,22 @@ export function trackCategoryId(w: M02World, id: unknown): void {
     if (!ids.includes(id)) {
       ids.push(id);
     }
+  }
+}
+
+export function trackPlantId(w: M02World, id: unknown): void {
+  if (typeof id === 'number' && Number.isInteger(id) && id > 0) {
+    const ids = state(w).createdPlantIds;
+    if (!ids.includes(id)) {
+      ids.push(id);
+    }
+  }
+}
+
+export function trackUiCategoryName(w: M02World, name: string): void {
+  const names = state(w).uiCreatedCategoryNames;
+  if (!names.includes(name)) {
+    names.push(name);
   }
 }
 
@@ -185,6 +218,40 @@ export async function deleteCategoryById(w: M02World, id: number): Promise<ApiRe
   return apiRequest(w, 'DELETE', `/api/admin/categories/${id}`, token);
 }
 
+export async function createPlant(
+  w: M02World,
+  name: string,
+  categoryId: number,
+  price: number,
+  quantity: number,
+): Promise<ApiResult> {
+  const token = await loginAdmin(w);
+  const result = await apiRequest(w, 'POST', '/api/admin/plants', token, {
+    name,
+    categoryId,
+    price,
+    quantity,
+  });
+  if (result.status === 201 && result.body?.data?.id !== undefined) {
+    trackPlantId(w, result.body.data.id);
+  }
+  return result;
+}
+
+export async function deletePlantById(w: M02World, id: number): Promise<ApiResult> {
+  const token = await loginAdmin(w);
+  return apiRequest(w, 'DELETE', `/api/admin/plants/${id}`, token);
+}
+
+export async function ensureCategoryDatasetEmpty(w: M02World): Promise<void> {
+  const existing = await listAllCategories(w);
+  if (existing.length > 0) {
+    throw new Error(
+      `Expected an isolated empty category dataset (0 categories), found ${existing.length}: ${JSON.stringify(existing.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId })))}`,
+    );
+  }
+}
+
 export async function ensureCategoryNameAbsent(
   w: M02World,
   name: string,
@@ -238,22 +305,35 @@ export async function ensureCategoryNameAbsent(
 }
 
 export async function cleanupCreatedCategories(w: M02World): Promise<void> {
+  await cleanupScenarioRecords(w);
+}
+
+export async function cleanupScenarioRecords(w: M02World): Promise<void> {
   const s = w.m02;
-  if (!s?.adminToken || s.createdCategoryIds.length === 0) {
+  if (!s) {
     return;
   }
+  const hasWork =
+    s.createdPlantIds.length > 0 ||
+    s.createdCategoryIds.length > 0 ||
+    s.uiCreatedCategoryNames.length > 0;
+  if (!hasWork) {
+    return;
+  }
+  const token = s.adminToken ?? (await loginAdmin(w));
   const ctx: APIRequestContext = await request.newContext({ baseURL: baseUrl });
   const errors: string[] = [];
+
   try {
-    // Delete in reverse creation order so sub-categories are removed before their main categories.
-    for (const id of [...s.createdCategoryIds].reverse()) {
-      const response = await ctx.delete(`/api/admin/categories/${id}`, {
-        headers: { Authorization: `Bearer ${s.adminToken}` },
+    // 1. Delete scenario-owned plants first.
+    for (const plantId of [...s.createdPlantIds].reverse()) {
+      const response = await ctx.delete(`/api/admin/plants/${plantId}`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
       const body = await parseBody(await response.text());
       await attachNote(w, {
-        purpose: 'Cleanup scenario-owned category',
-        categoryId: id,
+        purpose: 'Cleanup scenario-owned plant',
+        plantId,
         authentication: 'Bearer [redacted]',
         httpStatus: response.status(),
         response: body,
@@ -262,13 +342,52 @@ export async function cleanupCreatedCategories(w: M02World): Promise<void> {
         continue;
       }
       if ((response.status() !== 200 && response.status() !== 204) || body?.success === false) {
-        errors.push(`Category ${id} cleanup returned HTTP ${response.status()}: ${JSON.stringify(body)}`);
+        errors.push(`Plant ${plantId} cleanup returned HTTP ${response.status()}: ${JSON.stringify(body)}`);
+      }
+    }
+
+    // 2. Discover any UI-created categories by name (e.g., "Flowers") if not already tracked by ID.
+    if (s.uiCreatedCategoryNames.length > 0) {
+      const listRes = await ctx.get('/api/admin/categories?size=100', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const listBody = await parseBody(await listRes.text());
+      const rows: CategoryRecord[] = Array.isArray(listBody?.data?.content) ? listBody.data.content : [];
+      const wanted = new Set(s.uiCreatedCategoryNames.map((n) => n.toLowerCase()));
+      for (const row of rows) {
+        if (typeof row.name === 'string' && wanted.has(row.name.toLowerCase())) {
+          trackCategoryId(w, row.id);
+        }
+      }
+    }
+
+    // 3. Delete scenario-owned categories in reverse order (sub-categories before main categories).
+    for (const categoryId of [...s.createdCategoryIds].reverse()) {
+      const response = await ctx.delete(`/api/admin/categories/${categoryId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const body = await parseBody(await response.text());
+      await attachNote(w, {
+        purpose: 'Cleanup scenario-owned category',
+        categoryId,
+        authentication: 'Bearer [redacted]',
+        httpStatus: response.status(),
+        response: body,
+      });
+      if (response.status() === 404) {
+        continue;
+      }
+      if ((response.status() !== 200 && response.status() !== 204) || body?.success === false) {
+        errors.push(
+          `Category ${categoryId} cleanup returned HTTP ${response.status()}: ${JSON.stringify(body)}`,
+        );
       }
     }
   } finally {
     await ctx.dispose();
   }
+
   if (errors.length > 0) {
-    throw new Error(`Scenario category cleanup failed: ${errors.join('; ')}`);
+    throw new Error(`Scenario cleanup failed: ${errors.join('; ')}`);
   }
 }
