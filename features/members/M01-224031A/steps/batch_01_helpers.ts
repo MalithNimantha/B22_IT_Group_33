@@ -1,5 +1,6 @@
 import { request, type APIRequestContext } from 'playwright';
 import type { ScenarioWorld } from '../../../support/world';
+import { registerNamedClientThroughUi } from './named_client_registration';
 
 export class Blocked extends Error {}
 export class CleanupFailure extends Error {}
@@ -46,7 +47,7 @@ export async function admin(w: M01World): Promise<void> {
   state(w).admin = r.body.data.token;
   await note(w, { purpose: 'Admin authentication', httpStatus: r.status, tokenReturned: true });
 }
-export async function client(w: M01World, username: 'client_qa01'|'client_qa02'): Promise<void> {
+export async function client(w: M01World, username: 'client_qa01'|'client_qa02'|'client_qa03'|'client_qa04'): Promise<void> {
   const password = process.env.M01_CLIENT_FIXTURE_PASSWORD;
   if (!password) throw new Blocked('Local Client fixture password is missing');
   const a = state(w).admin;
@@ -55,13 +56,20 @@ export async function client(w: M01World, username: 'client_qa01'|'client_qa02')
   if (found && found.status !== 'ACTIVE') throw new Blocked(username + ' exists but is not ACTIVE');
   if (!found) {
     const email = username + '.m01@example.test';
-    const r = await api(w, 'POST', '/api/client/public/auth/register', undefined,
-      { fullName: 'M01 Client QA', email, username, password, confirmPassword: password }, false);
-    await note(w, { purpose: 'Client fixture registration', username, email,
-      requestBody: { fullName: 'M01 Client QA', email, username, password: '[redacted]', confirmPassword: '[redacted]' },
-      httpStatus: r.status, response: r.body });
-    ok(r, 201, 'Register ' + username);
+    const observation = await registerNamedClientThroughUi(w, username, password, 'M01 Client QA', email);
+    await note(w, { purpose: 'Named Client registration through rendered UI', username, email,
+      requestBody: { fullName: 'M01 Client QA', email, username,
+        password: '[redacted]', confirmPassword: '[redacted]' }, ...observation });
+    if (observation.httpStatus !== 201 || observation.success === false)
+      throw new Blocked('UI registration of ' + username + ' failed: HTTP ' + observation.httpStatus +
+        ', ' + (observation.message ?? 'no message'));
   }
+  const verifiedUsers = ok(await api(w, 'GET', '/api/admin/users?search=' + username, a), 200, 'Verify Client status');
+  const verified = (verifiedUsers.content as any[]).find(x => x.username === username);
+  await note(w, { purpose: 'Verify named Client is ACTIVE', username,
+    userId: verified?.id ?? null, status: verified?.status ?? null });
+  if (!verified || verified.status !== 'ACTIVE')
+    throw new Blocked(username + ' is not verified ACTIVE after registration');
   const r = await api(w, 'POST', '/api/client/public/auth/login', undefined, { username, password }, false);
   await note(w, { purpose: 'Client fixture authentication', username, httpStatus: r.status,
     response: r.status === 200
@@ -100,7 +108,16 @@ export async function plant(w: M01World, name: string, price: number, quantity: 
   const categoryId = await category(w);
   const created = ok(await api(w, 'POST', '/api/admin/plants', a,
     { name, categoryId, price, quantity }), 201, 'Create ' + name);
+  if (!Number.isInteger(created?.id) || created.id <= 0)
+    throw new Blocked('Create plant response has no valid ID; cleanup ownership cannot be established');
   state(w).plantIds.push(created.id);
+  const returned = { name: created.name, categoryId: created.categoryId,
+    price: created.price, quantity: created.quantity };
+  await note(w, { purpose: 'Verify created plant response against requested fixture',
+    plantId: created.id, requested: { name, categoryId, price, quantity }, returned });
+  if (created.name !== name || Number(created.categoryId) !== categoryId ||
+      Number(created.price) !== price || Number(created.quantity) !== quantity)
+    throw new Blocked('Created plant response does not match requested name, category, price or stock');
   return created;
 }
 export async function adminSale(w: M01World, plantId: number, quantity: number): Promise<any> {
@@ -113,10 +130,12 @@ export async function purchase(w: M01World, plantId: number, quantity: number): 
   const created = ok(await api(w, 'POST', '/api/client/purchases', state(w).client,
     { plantId, quantity }), 201, 'Create Client purchase');
   const list = await sales(w);
-  const matching = (list.content as any[]).find(x => x.plantId === plantId &&
-    x.customer === state(w).clientName && x.quantity === quantity);
+  const ownedSales = (list.content as any[]).filter(x => x.plantId === plantId &&
+    x.customer === state(w).clientName);
+  // Track every sale for this scenario-owned plant before validating details, so cleanup still works on a mismatch.
+  for (const row of ownedSales) if (!state(w).saleIds.includes(row.id)) state(w).saleIds.push(row.id);
+  const matching = ownedSales.find(x => x.quantity === quantity);
   if (!matching) throw new Blocked('No corresponding Admin sale for Client purchase');
-  state(w).saleIds.push(matching.id);
   return { purchase: created, sale: matching };
 }
 export async function cleanup(w: M01World): Promise<void> {
@@ -149,16 +168,19 @@ export async function cleanup(w: M01World): Promise<void> {
     }
   } finally { await ctx.dispose(); }
 }
-export async function seededClient(w: M01World, caseId: string): Promise<void> {
+export async function seededClient(w: M01World, caseId: string, originalWorkbookClient?: string): Promise<void> {
   const username = process.env.M01_DEFAULT_CLIENT_USERNAME;
   const password = process.env.M01_DEFAULT_CLIENT_PASSWORD;
   if (username !== 'user' || !password)
     throw new Blocked('Authorized seeded Client user credentials are unavailable');
   const r = await api(w, 'POST', '/api/client/public/auth/login',
     undefined, { username, password }, false);
-  await note(w, { purpose: 'Authorized Client fixture substitution', caseId,
-    originalWorkbookClient: 'client_qa01', actualClient: 'user',
-    httpStatus: r.status, tokenReturned: !!r.body?.data?.token });
+  await note(w, {
+    purpose: originalWorkbookClient ? 'Authorized Client fixture substitution' : 'Seeded active Client fixture authentication',
+    caseId, ...(originalWorkbookClient ? { originalWorkbookClient, actualClient: 'user' }
+      : { workbookRoleRequirement: 'any active Client', authenticatedClient: 'user' }),
+    httpStatus: r.status, tokenReturned: !!r.body?.data?.token,
+  });
   if (r.status !== 200 || !r.body?.data?.token)
     throw new Blocked('Seeded Client user authentication unavailable: HTTP ' + r.status);
   state(w).client = r.body.data.token;

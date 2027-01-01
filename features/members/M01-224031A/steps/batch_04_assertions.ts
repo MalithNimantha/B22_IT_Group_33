@@ -50,23 +50,26 @@ Then('M01-UI-004 assertion 1.2 checks no sale rows', function (this: M01World) {
   uiCheck(this, '1.2', 0, rows, rows.length === 0);
 });
 Then('M01-UI-004 assertion 1.3 checks no results summary', function (this: M01World) {
-  const body = state(this).values.uiBody;
-  uiCheck(this, '1.3', 'No results summary line', body,
-    !/Showing[ ]+[0-9].*[ ]+sales?/.test(body));
+  const actual = state(this).values.listSummary;
+  uiCheck(this, '1.3', 'Empty #list-summary element', actual,
+    actual.present === true && actual.text === '');
 });
 Then('M01-UI-005 assertion 1.1 checks the exact confirmation text', function (this: M01World) {
-  const actual = state(this).values.dialogText;
+  const actual = state(this).values.dialogMessage;
   const expected = 'Are you sure you want to delete the sale of 2 × "ZZ Plant" to Admin? The quantity will be returned to stock.';
-  uiCheck(this, '1.1', expected, actual, actual.includes(expected));
+  uiCheck(this, '1.1', expected, actual, actual === expected);
 });
 Then('M01-UI-005 assertion 1.2 checks Cancel and Delete controls', function (this: M01World) {
-  const actual = state(this).values.dialogButtons.map((x: string) => x.trim());
-  uiCheck(this, '1.2', ['Cancel','Delete'], actual,
-    actual.includes('Cancel') && actual.includes('Delete'));
+  const s = state(this).values;
+  const actual = { cancelVisible: s.cancelVisible, deleteVisible: s.deleteVisible };
+  uiCheck(this, '1.2', { cancelVisible: true, deleteVisible: true }, actual,
+    actual.cancelVisible === true && actual.deleteVisible === true);
 });
 Then('M01-UI-005 assertion 1.3 checks the sale remains visible', function (this: M01World) {
-  const actual = state(this).values.rowStillVisible;
-  uiCheck(this, '1.3', true, actual, actual === true);
+  const s = state(this).values;
+  const actual = { renderedRowVisible: s.rowStillVisible, saleStillPresentInApi: s.saleStillPresentInApi };
+  uiCheck(this, '1.3', { renderedRowVisible: true, saleStillPresentInApi: true }, actual,
+    actual.renderedRowVisible === true && actual.saleStillPresentInApi === true);
 });
 Then('M01-UI-006 assertion 1.1 checks confirmation appeared', function (this: M01World) {
   const actual = state(this).values.dialogText;

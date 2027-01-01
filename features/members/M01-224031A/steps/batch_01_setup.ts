@@ -22,7 +22,7 @@ After({ tags: '@batch01' }, async function (this: M01World) {
     return 'pending';
   }
 });
-Given('M01-API-001 has an empty sales list and authenticated client_qa01', function (this: M01World) {
+Given('M01-API-001 has an empty sales list and authenticated client_qa01', { timeout: 20000 }, function (this: M01World) {
   return prepare(this, async () => { await admin(this); await emptySales(this); await client(this, 'client_qa01'); });
 });
 Given('M01-API-001 has Snake Plant and Aloe Vera with exact sales', function (this: M01World) {
@@ -70,7 +70,7 @@ When('I request Admin sales with reversed workbook dates', async function (this:
   state(this).values.response = await api(this, 'GET',
     '/api/admin/sales?soldFrom=2026-11-20&soldTo=2026-11-10', state(this).admin);
 });
-Given('M01-API-004 has an empty sales list and authenticated client_qa02', function (this: M01World) {
+Given('M01-API-004 has an empty sales list and authenticated client_qa02', { timeout: 20000 }, function (this: M01World) {
   return prepare(this, async () => { await admin(this); await emptySales(this); await client(this, 'client_qa02'); });
 });
 Given('M01-API-004 has one Boston Fern purchase and stock 7', function (this: M01World) {

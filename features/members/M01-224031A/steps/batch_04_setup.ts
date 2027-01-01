@@ -1,5 +1,5 @@
 import { Given, When, After } from '@cucumber/cucumber';
-import { Blocked, type M01World, admin, seededClient, emptySales, plant,
+import { Blocked, type M01World, admin, emptySales, plant,
   adminSale, purchase, sales, state, cleanup, note } from './batch_01_helpers';
 import { namedClientForUi, openAdmin, saleRows, shot } from './batch_04_ui_helpers';
 
@@ -43,6 +43,9 @@ When('I open the default Admin Sales List', async function (this: M01World) {
   const s = state(this);
   s.values.uiRows = await saleRows(page);
   s.values.uiBody = await page.locator('body').innerText();
+  const summary = page.locator('#list-summary');
+  s.values.listSummary = { present: await summary.count() === 1,
+    text: (await summary.textContent())?.trim() ?? null, visible: await summary.isVisible() };
   s.values.defaultFilters = {
     search: await page.locator('input[name=search]').inputValue(),
     customerType: await page.locator('select[name=customerType]').inputValue(),
@@ -53,7 +56,7 @@ When('I open the default Admin Sales List', async function (this: M01World) {
     filters: s.values.defaultFilters, url: page.url() });
   await shot(this, '01_Default_Sales_List');
 });
-Given('M01-UI-002 has Admin and client_qa03 sales only', function (this: M01World) {
+Given('M01-UI-002 has Admin and client_qa03 sales only', { timeout: 20000 }, function (this: M01World) {
   return prepare(this, async () => {
     const s = state(this); s.values.caseId = 'M01-UI-002';
     await admin(this); await emptySales(this);
@@ -79,17 +82,11 @@ When('I select Client in the Sales List customer-type filter without Search', as
     initialRows: s.values.initialRows, filteredRows: s.values.uiRows, url: page.url() });
   await shot(this, '02_Client_Filtered_Sales');
 });
-Given('M01-UI-003 has Snake Plant, Dwarf Snake Plant and Peace Lily sales', function (this: M01World) {
+Given('M01-UI-003 has Snake Plant, Dwarf Snake Plant and Peace Lily sales', { timeout: 20000 }, function (this: M01World) {
   return prepare(this, async () => {
     const s = state(this); s.values.caseId = 'M01-UI-003';
     await admin(this); await emptySales(this);
-    try { await namedClientForUi(this, 'client_qa04'); }
-    catch (error) {
-      if (!(error instanceof Blocked) || !error.message.includes('HTTP 404, User not found')) throw error;
-      await note(this, { purpose: 'Previously authorized UI-003 identity-independent substitution',
-        workbookClient: 'client_qa04', actualClient: 'user', reason: error.message });
-      await seededClient(this, 'M01-UI-003');
-    }
+    await namedClientForUi(this, 'client_qa04');
     const snake = await plant(this, 'Snake Plant', 500, 10);
     const dwarf = await plant(this, 'Dwarf Snake Plant', 500, 10);
     const peace = await plant(this, 'Peace Lily', 500, 10);
@@ -141,11 +138,18 @@ When('I click Delete for ZZ Plant without confirming', async function (this: M01
   await dialog.waitFor({ state: 'visible' });
   const s = state(this);
   s.values.dialogText = await dialog.innerText();
-  s.values.dialogButtons = await dialog.getByRole('button').allTextContents();
+  const expected = 'Are you sure you want to delete the sale of 2 × "ZZ Plant" to Admin? The quantity will be returned to stock.';
+  const message = dialog.getByText(expected, { exact: true });
+  s.values.dialogMessage = await message.isVisible() ? await message.innerText() : null;
+  s.values.cancelVisible = await dialog.getByRole('button', { name: 'Cancel', exact: true }).isVisible();
+  s.values.deleteVisible = await dialog.getByRole('button', { name: 'Delete', exact: true }).isVisible();
   s.values.rowStillVisible = await row.isVisible();
+  const preConfirmSales = await sales(this);
+  s.values.saleStillPresentInApi = preConfirmSales.content.some((x: any) => x.id === s.values.sale.id);
   await note(this, { purpose: 'Rendered delete confirmation before any confirmation',
-    dialogText: s.values.dialogText, buttons: s.values.dialogButtons,
-    rowStillVisible: s.values.rowStillVisible });
+    dialogText: s.values.dialogText, exactMessage: s.values.dialogMessage,
+    cancelVisible: s.values.cancelVisible, deleteVisible: s.values.deleteVisible,
+    rowStillVisible: s.values.rowStillVisible, saleStillPresentInApi: s.values.saleStillPresentInApi });
   await shot(this, '02_Delete_Confirmation');
 });
 Given('M01-UI-006 has one Peace Lily Admin sale', function (this: M01World) {

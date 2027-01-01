@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { type M01World, Blocked, state, note, api, ok } from './batch_01_helpers';
+import { type M01World, Blocked, state, note, client } from './batch_01_helpers';
 
 export type SaleRow = { plant: string; quantity: string; total: string; soldDate: string; customer: string; text: string };
 
@@ -61,32 +61,7 @@ export function sriLankaMinute(utc: string): string {
     value('hour') + ':' + value('minute');
 }
 export async function namedClientForUi(w: M01World, username: 'client_qa03'|'client_qa04'): Promise<void> {
-  const password = process.env.M01_CLIENT_FIXTURE_PASSWORD;
-  if (!password) throw new Blocked('Named Client fixture password is unavailable');
-  const users = ok(await api(w, 'GET', '/api/admin/users?search=' + username,
-    state(w).admin), 200, 'Read named Client');
-  const found = (users.content as any[]).find(x => x.username === username);
-  if (found && found.status !== 'ACTIVE') throw new Blocked(username + ' is not ACTIVE');
-  if (!found) {
-    const email = username + '.m01@example.test';
-    const r = await api(w, 'POST', '/api/client/public/auth/register', undefined,
-      { fullName: 'M01 UI Client', email, username, password, confirmPassword: password }, false);
-    await note(w, { purpose: 'Register named UI Client', username, httpStatus: r.status,
-      requestBody: { fullName: 'M01 UI Client', email, username,
-        password: '[redacted]', confirmPassword: '[redacted]' }, response: r.body });
-    ok(r, 201, 'Register ' + username);
-  }
-  const login = await api(w, 'POST', '/api/client/public/auth/login',
-    undefined, { username, password }, false);
-  await note(w, { purpose: 'Authenticate named UI Client', username, httpStatus: login.status,
-    response: login.status === 200
-      ? { success: login.body?.success, message: login.body?.message, tokenReturned: !!login.body?.data?.token }
-      : login.body });
-  if (login.status !== 200 || !login.body?.data?.token)
-    throw new Blocked(username + ' cannot authenticate: HTTP ' + login.status + ', ' +
-      (login.body?.message ?? 'no message') + '; DEF-001 dependency');
-  state(w).client = login.body.data.token;
-  state(w).clientName = username;
+  await client(w, username);
 }
 export function uiCheck(w: M01World, id: string, expected: unknown,
   actual: unknown, passed: boolean): void {

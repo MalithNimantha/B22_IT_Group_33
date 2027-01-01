@@ -24,7 +24,7 @@ After({ tags: '@batch03' }, async function (this: M01World) {
 });
 for (const id of ['011','012']) {
   Given('M01-API-' + id + ' has authenticated client_qa01 and Snake Plant stock 10',
-    function (this: M01World) {
+    { timeout: 20000 }, function (this: M01World) {
       return prepare(this, async () => {
         await admin(this);
         await emptySales(this);
@@ -40,7 +40,7 @@ for (const id of ['013','014']) {
       return prepare(this, async () => {
         await admin(this);
         await emptySales(this);
-        await seededClient(this, 'M01-API-' + id);
+        await seededClient(this, 'M01-API-' + id, 'client_qa01');
         state(this).values.snake = await plant(this, 'Snake Plant', 500, stock);
         await note(this, { purpose: 'Identity-independent authorized substitution',
           caseId: 'M01-API-' + id, workbookClient: 'client_qa01', actualClient: 'user' });
@@ -62,7 +62,7 @@ for (const [id, quantity] of [['011',9],['012',10],['013',11],['014',1]] as cons
     });
 }
 Given('M01-API-015 has distinct authenticated Clients and Snake Plant stock 5',
-  function (this: M01World) {
+  { timeout: 20000 }, function (this: M01World) {
     return prepare(this, async () => {
       await admin(this);
       await emptySales(this);
