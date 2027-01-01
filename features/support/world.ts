@@ -1,11 +1,15 @@
 import { setWorldConstructor, World, type IWorldOptions } from '@cucumber/cucumber';
-import { chromium, request, type APIRequestContext, type Browser, type BrowserContext, type Page } from 'playwright';
+import { randomUUID } from 'node:crypto';
+import { chromium, request, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from 'playwright';
 import { baseUrl, headless } from './config';
 export class ScenarioWorld extends World {
   api?: APIRequestContext;
+  apiResponse?: APIResponse;
+  apiResponseBody?: unknown;
   browser?: Browser;
   context?: BrowserContext;
   page?: Page;
+  readonly scenarioSuffix = randomUUID().slice(0, 8);
   constructor(options: IWorldOptions) { super(options); }
   async useApi(): Promise<APIRequestContext> {
     this.api ??= await request.newContext({ baseURL: baseUrl });
