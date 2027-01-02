@@ -30,16 +30,34 @@ async function adminPage(world: ScenarioWorld) {
 async function ensureCatalogIsEmpty(world: ScenarioWorld): Promise<void> {
   const page = await adminPage(world);
   await page.goto('/admin/categories', { waitUntil: 'domcontentloaded' });
-  assert.equal(await dataRowCount(page), 0, 'Catalog fixtures require an empty categories list');
+  assert.equal(await dataRowCount(page, 'categories-empty'), 0, 'Catalog fixtures require an empty categories list');
   await page.goto('/admin/plants', { waitUntil: 'domcontentloaded' });
-  assert.equal(await dataRowCount(page), 0, 'Catalog fixtures require an empty plants list');
+  assert.equal(await dataRowCount(page, 'plants-empty'), 0, 'Catalog fixtures require an empty plants list');
 }
 
-async function dataRowCount(page: Page): Promise<number> {
+async function waitForListReady(page: Page, emptyStateTestId: string): Promise<void> {
+  await page.waitForFunction((testId) => {
+    const tbody = document.querySelector('table tbody');
+    if (!tbody) {
+      return false;
+    }
+    if (tbody.querySelector(`[data-testid="${testId}"]`)) {
+      return true;
+    }
+    return Array.from(tbody.querySelectorAll('tr')).some((row) => {
+      const text = (row.textContent ?? '').trim();
+      return Boolean(row.querySelector('td:not([colspan])')) && !/^Loading(?:…|\.\.\.)?$/i.test(text);
+    });
+  }, emptyStateTestId);
+}
+
+async function dataRowCount(page: Page, emptyStateTestId: string): Promise<number> {
+  await waitForListReady(page, emptyStateTestId);
   const rows = page.getByRole('row');
   let count = 0;
   for (let index = 0; index < await rows.count(); index += 1) {
-    if (await rows.nth(index).getByRole('cell').count() > 0) {
+    const row = rows.nth(index);
+    if (await row.getByRole('cell').count() > 0 && await row.locator('td[colspan]').count() === 0) {
       count += 1;
     }
   }
@@ -84,37 +102,22 @@ async function deleteFixtureRow(
   page: Page,
   listPath: string,
   name: string,
-  nameColumnIndex: number,
 ): Promise<void> {
   await page.goto(listPath, { waitUntil: 'domcontentloaded' });
-  for (;;) {
-    const rows = page.getByRole('row');
-    let matchingRow: ReturnType<typeof rows.nth> | undefined;
-    for (let index = 0; index < await rows.count(); index += 1) {
-      const row = rows.nth(index);
-      const cells = row.getByRole('cell');
-      if (await cells.count() > nameColumnIndex && (await cells.nth(nameColumnIndex).innerText()).trim() === name) {
-        assert.equal(matchingRow, undefined, `Found multiple fixture rows named "${name}"`);
-        matchingRow = row;
-      }
-    }
-    if (matchingRow) {
-      await matchingRow.getByRole('button', { name: 'Delete', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-      await matchingRow.waitFor({ state: 'detached' });
-      return;
-    }
+  const emptyStateTestId = listPath === '/admin/categories' ? 'categories-empty' : 'plants-empty';
+  await waitForListReady(page, emptyStateTestId);
+  const searchPlaceholder = listPath === '/admin/categories' ? 'Category name' : 'Plant name';
+  await page.getByPlaceholder(searchPlaceholder).fill(name);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
 
-    const nextPage = page.getByRole('button', { name: 'Next', exact: true });
-    if (await nextPage.count() === 0 || await nextPage.isDisabled()) {
-      return;
-    }
-    const oldUrl = page.url();
-    const pageChanged = page.waitForURL((url) => url.href !== oldUrl);
-    await nextPage.click();
-    await pageChanged;
-  }
+  const matchingCell = page.getByRole('cell', { name, exact: true });
+  await matchingCell.waitFor({ state: 'visible' });
+  assert.equal(await matchingCell.count(), 1, `Found multiple fixture rows named "${name}"`);
+  const matchingRow = matchingCell.locator('xpath=..');
+  await matchingRow.getByRole('button', { name: `Delete ${name}`, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await matchingCell.waitFor({ state: 'detached' });
 }
 
 async function cleanupCatalogFixtures(world: ScenarioWorld): Promise<void> {
@@ -130,10 +133,10 @@ async function cleanupCatalogFixtures(world: ScenarioWorld): Promise<void> {
     await page.waitForURL((url) => url.pathname === '/admin/dashboard');
   }
   for (const plant of [...world.catalogFixturePlants].reverse()) {
-    await deleteFixtureRow(page, '/admin/plants', plant, 0);
+    await deleteFixtureRow(page, '/admin/plants', plant);
   }
   for (const category of [...world.catalogFixtureCategories].reverse()) {
-    await deleteFixtureRow(page, '/admin/categories', category, 1);
+    await deleteFixtureRow(page, '/admin/categories', category);
   }
   world.catalogFixturePlants = [];
   world.catalogFixtureCategories = [];
@@ -297,7 +300,7 @@ When(
 When('I go to the next catalog page', async function (this: ScenarioWorld) {
   assert.ok(this.page, 'Browser page is missing');
   const responsePromise = waitForCatalogResponse(this.page);
-  await this.page.getByRole('button', { name: 'Next', exact: true }).click();
+  await this.page.getByRole('button', { name: 'Next page', exact: true }).click();
   assert.equal((await responsePromise).status(), 200);
 });
 
@@ -352,13 +355,16 @@ Then(
     stock: string,
   ) {
     assert.ok(this.page, 'Browser page is missing');
-    assert.equal(await this.page.getByText(categoryPath, { exact: true }).count(), count);
-    assert.equal(await this.page.getByText(price, { exact: true }).count(), count);
-    assert.equal(await this.page.getByText(stock, { exact: true }).count(), count);
-    const buyButtons = this.page.getByRole('button', { name: 'Buy', exact: true });
-    assert.equal(await buyButtons.count(), count);
+    const cards = this.page.locator('.plant-card');
+    assert.equal(await cards.count(), count, 'Unexpected number of plant cards');
     for (let index = 0; index < count; index += 1) {
-      assert.equal(await buyButtons.nth(index).isEnabled(), true);
+      const card = cards.nth(index);
+      assert.equal(await card.getByText(categoryPath, { exact: true }).count(), 1);
+      assert.equal(await card.getByText(price, { exact: true }).count(), 1);
+      assert.equal(await card.getByText(stock, { exact: true }).count(), 1);
+      const buyButton = card.getByRole('button', { name: /^Buy / });
+      assert.equal(await buyButton.count(), 1);
+      assert.equal(await buyButton.isEnabled(), true);
     }
   },
 );
@@ -367,9 +373,11 @@ Then(
   'the catalog shows stock {string} and an enabled Buy button',
   async function (this: ScenarioWorld, stock: string) {
     assert.ok(this.page, 'Browser page is missing');
-    await this.page.getByText(stock, { exact: true }).waitFor();
-    const buyButton = this.page.getByRole('button', { name: 'Buy', exact: true });
-    assert.equal(await buyButton.count(), 1, 'Expected one matching plant card');
+    const stockLabel = this.page.getByText(stock, { exact: true });
+    assert.equal(await stockLabel.count(), 1, `Expected one "${stock}" stock label`);
+    const card = this.page.locator('.plant-card').filter({ has: stockLabel });
+    const buyButton = card.getByRole('button', { name: /^Buy / });
+    assert.equal(await buyButton.count(), 1, 'Expected one matching Buy button');
     assert.equal(await buyButton.isEnabled(), true);
   },
 );
@@ -378,9 +386,11 @@ Then(
   'the catalog shows stock {string} and a disabled Buy button',
   async function (this: ScenarioWorld, stock: string) {
     assert.ok(this.page, 'Browser page is missing');
-    await this.page.getByText(stock, { exact: true }).waitFor();
-    const buyButton = this.page.getByRole('button', { name: 'Buy', exact: true });
-    assert.equal(await buyButton.count(), 1, 'Expected one matching plant card');
+    const stockLabel = this.page.getByText(stock, { exact: true });
+    assert.equal(await stockLabel.count(), 1, `Expected one "${stock}" stock label`);
+    const card = this.page.locator('.plant-card').filter({ has: stockLabel });
+    const buyButton = card.getByRole('button', { name: /^Buy / });
+    assert.equal(await buyButton.count(), 1, 'Expected one matching Buy button');
     assert.equal(await buyButton.isDisabled(), true);
   },
 );

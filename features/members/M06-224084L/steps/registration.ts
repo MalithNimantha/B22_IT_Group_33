@@ -90,8 +90,8 @@ When(
     await page.getByLabel('Full Name').fill(values.fullName);
     await page.getByLabel('Email').fill(values.email);
     await page.getByLabel('Username').fill(values.username);
-    await page.getByLabel('Password').fill(values.password);
-    await page.getByLabel('Confirm Password').fill(values.confirmPassword);
+    await page.getByTestId('register-password').fill(values.password);
+    await page.getByTestId('register-confirm-password').fill(values.confirmPassword);
     await page.getByRole('button', { name: 'Register', exact: true }).click();
   },
 );
