@@ -47,3 +47,24 @@ M06 scenarios are grouped with `@registration`, `@pagination_search`, `@filter_s
 
 Add scenarios only inside your member directory and include original case IDs in scenario names. Preserve the workbook's expected results. Reassess previously blocked cases during execution against the selected build. Avoid shared mutable fixture state between members.
 
+## Unified Group 33 launcher
+
+The unified launcher discovers the cases currently present in each member's feature files. It uses the existing Cucumber profiles and runs members in separate, sequential processes, so their step definitions and hooks are not loaded together. Standard `npx cucumber-js --profile M01_API --tags "@M01-API-012"` commands and the original launchers remain available.
+
+```sh
+node scripts/run-tests.cjs M01 API-012
+node scripts/run-tests.cjs M03 UI-005
+node scripts/run-tests.cjs M06 api
+node scripts/run-tests.cjs M01 ui --headed
+node scripts/run-tests.cjs M03 all --dry-run
+node scripts/run-tests.cjs all --dry-run
+```
+
+`--headless` explicitly hides the browser; `--headed` shows it. The default follows the existing `HEADLESS` setting (headless unless `HEADLESS=false`). `npm run tests -- M01 API-012` is equivalent to the first command. A missing or duplicate case ID is rejected before execution. M03's short tags such as `@API012` are resolved within its member profile; M01 and M06 use member-qualified tags.
+
+Each valid **live** invocation first checks Cucumber configuration and application health, then replaces only `reports/group/latest/`. It cleans that directory once before running the selected scenario or sequential member batch. Find `summary.json`, `summary.html`, and each selected implemented member's `<member>/cucumber.json` and `<member>/cucumber.html` there. `summary.html` links to member reports with Gherkin steps, available attachments and failure screenshots; for a group batch it is the consolidated report. Failed functional tests still produce reports. Invalid selections, failed preflight checks and concurrent live invocations leave the previous `latest` report intact. A stale `reports/group/.latest.lock` must be investigated and removed manually only after confirming no run is active.
+
+Dry runs write unique ignored directories under `reports/group/dry-runs/<run-id>/` and never replace `latest`. Earlier timestamp-based reports remain where they are; the launcher does not move or delete them.
+
+**Full-group live execution is guarded.** `node scripts/run-tests.cjs all` refuses to run live. Only after the group approves fixture isolation and repeatability may it be invoked with `--allow-group-live`. The current repository has unimplemented member profiles, and M06 catalog cases require an empty category and plant database while its registration cases create accounts that cannot be removed through the application. M03 also requires its named user fixtures. A dry run verifies discovery and binding; it does not verify these live preconditions. Missing implementations are reported as missing, never passed. Do not combine all members' steps into one Cucumber process: member hooks can affect other members' scenarios.
+

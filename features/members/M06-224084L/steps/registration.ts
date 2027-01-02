@@ -1,5 +1,6 @@
 import { Given, Then, When } from '@cucumber/cucumber';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import type { ScenarioWorld } from '../../../support/world';
 
 const registrationPath = '/api/client/public/auth/register';
@@ -12,6 +13,39 @@ type RegistrationData = {
   confirmPassword: string;
   role?: string;
 };
+
+// Registration has no delete API. Give this scenario's valid M06 fixture identities
+// unique values on each run while preserving duplicate and case-insensitive pairs.
+const fixtureNames = new WeakMap<ScenarioWorld, { suffix: string; users: Map<string, string>; emails: Map<string, string> }>();
+function fixtureState(world: ScenarioWorld) {
+  let state = fixtureNames.get(world);
+  if (!state) {
+    state = { suffix: randomBytes(4).toString('hex'), users: new Map(), emails: new Map() };
+    fixtureNames.set(world, state);
+  }
+  return state;
+}
+function uniqueFixtureValue(world: ScenarioWorld, input: string, field: 'username' | 'email'): string {
+  const isFixture = field === 'username'
+    ? /^m06_[a-z0-9_]+$/i.test(input)
+    : /^m06\.[a-z0-9.]+@example\.test$/i.test(input);
+  if (!isFixture) return input; // Keep intentionally invalid input unchanged.
+  const state = fixtureState(world);
+  const map = field === 'username' ? state.users : state.emails;
+  const key = input.toLowerCase();
+  if (!map.has(key)) {
+    const value = field === 'username'
+      ? key + '_' + state.suffix
+      : key.replace('@', '+' + state.suffix + '@');
+    map.set(key, value);
+  }
+  const value = map.get(key)!;
+  return input === input.toUpperCase() ? value.toUpperCase() : value;
+}
+function uniqueFixtureData(world: ScenarioWorld, values: RegistrationData): RegistrationData {
+  return { ...values, username: uniqueFixtureValue(world, values.username, 'username'),
+    email: uniqueFixtureValue(world, values.email, 'email') };
+}
 
 function registrationData(
   values: Omit<RegistrationData, 'role'>,
@@ -43,7 +77,7 @@ async function submitRegistration(
 ): Promise<void> {
   const api = await world.useApi();
   world.apiResponse = await api.post(registrationPath, {
-    data: values,
+    data: uniqueFixtureData(world, values),
     headers: { 'Content-Type': 'application/json' },
   });
   world.apiResponseBody = await world.apiResponse.json();
@@ -86,7 +120,7 @@ When(
     confirmPassword: string,
   ) {
     const page = await this.usePage();
-    const values = registrationData({ fullName, email, username, password, confirmPassword });
+    const values = uniqueFixtureData(this, registrationData({ fullName, email, username, password, confirmPassword }));
     await page.getByLabel('Full Name').fill(values.fullName);
     await page.getByLabel('Email').fill(values.email);
     await page.getByLabel('Username').fill(values.username);
@@ -175,7 +209,7 @@ Then(
     assert.equal('password' in body, false, 'Registration response must not expose a password');
     assert.equal('token' in body, false, 'Registration response must not include a login token');
     const data = record(body.data, 'Registration response data');
-    assert.equal(data.username, username);
+    assert.equal(data.username, uniqueFixtureValue(this, username, 'username'));
     assert.equal(data.role, 'CLIENT');
     assert.equal(data.status, 'ACTIVE');
     assert.notEqual(data.id, undefined, 'Registration response should include an account ID');
