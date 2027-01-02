@@ -7,7 +7,8 @@
     "smoke:api": "cucumber-js --profile smoke_api --format progress --format json:reports/smoke-api.json",
     "smoke:ui": "cucumber-js --profile smoke_ui --format progress --format json:reports/smoke-ui.json",
     "member": "node scripts/run-member.cjs",
-    "group": "node scripts/run-group.cjs"
+    "group": "node scripts/run-group.cjs",
+    "tests": "node scripts/run-tests.cjs"
   },
   "devDependencies": {
     "@cucumber/cucumber": "12.2.0",
