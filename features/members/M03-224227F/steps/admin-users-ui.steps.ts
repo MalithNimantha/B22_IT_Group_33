@@ -78,7 +78,7 @@ async function resetUserStatus(
   );
 }
 
-Before(async function (this: AdminUIWorld, scenario) {
+Before({ tags: '@M03 and @ui' }, async function (this: AdminUIWorld, scenario) {
   this.scenarioName = scenario.pickle.name;
   await resetUserStatus(this, 'nimal_01', 'ACTIVE');
   await resetUserStatus(this, 'kamal_02', 'INACTIVE');

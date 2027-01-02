@@ -120,7 +120,7 @@ async function resetUserStatus(
   );
 }
 
-Before(async function (this: M03World) {
+Before({ tags: '@M03 and @api and not @API013' }, async function (this: M03World) {
   await resetUserStatus(this, 'nimal_01', 'ACTIVE');
   await resetUserStatus(this, 'kamal_02', 'INACTIVE');
   await resetUserStatus(this, 'sunil_03', 'ACTIVE');
