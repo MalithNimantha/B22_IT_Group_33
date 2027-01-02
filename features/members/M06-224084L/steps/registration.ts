@@ -13,22 +13,12 @@ type RegistrationData = {
   role?: string;
 };
 
-function withScenarioSuffix(value: string, suffix: string): string {
-  const at = value.lastIndexOf('@');
-  return at < 0
-    ? `${value}_${suffix}`
-    : `${value.slice(0, at)}.${suffix}${value.slice(at)}`;
-}
-
 function registrationData(
-  world: ScenarioWorld,
   values: Omit<RegistrationData, 'role'>,
   role?: string,
 ): RegistrationData {
   return {
     ...values,
-    email: withScenarioSuffix(values.email, world.scenarioSuffix),
-    username: withScenarioSuffix(values.username, world.scenarioSuffix),
     ...(role ? { role } : {}),
   };
 }
@@ -67,7 +57,7 @@ Given(
     email: string,
     username: string,
   ) {
-    const values = registrationData(this, {
+    const values = registrationData({
       fullName,
       email,
       username,
@@ -96,7 +86,7 @@ When(
     confirmPassword: string,
   ) {
     const page = await this.usePage();
-    const values = registrationData(this, { fullName, email, username, password, confirmPassword });
+    const values = registrationData({ fullName, email, username, password, confirmPassword });
     await page.getByLabel('Full Name').fill(values.fullName);
     await page.getByLabel('Email').fill(values.email);
     await page.getByLabel('Username').fill(values.username);
@@ -110,7 +100,7 @@ Then(
   'I am redirected to the client login page with the registration success message',
   async function (this: ScenarioWorld) {
     assert.ok(this.page, 'Browser page is missing');
-    await this.page.waitForURL('**/client/login');
+    await this.page.waitForURL((url) => url.pathname === '/client/login');
     await this.page.getByText('Registration successful. Please log in.', { exact: true }).waitFor();
   },
 );
@@ -134,7 +124,7 @@ When(
     password: string,
     confirmPassword: string,
   ) {
-    await submitRegistration(this, registrationData(this, {
+    await submitRegistration(this, registrationData({
       fullName,
       email,
       username,
@@ -155,7 +145,7 @@ When(
     confirmPassword: string,
     role: string,
   ) {
-    await submitRegistration(this, registrationData(this, {
+    await submitRegistration(this, registrationData({
       fullName,
       email,
       username,
@@ -182,8 +172,10 @@ Then(
     const body = responseBody(this);
     assert.equal(body.success, true);
     assert.equal(body.message, 'Registration successful. Please log in.');
+    assert.equal('password' in body, false, 'Registration response must not expose a password');
+    assert.equal('token' in body, false, 'Registration response must not include a login token');
     const data = record(body.data, 'Registration response data');
-    assert.equal(data.username, withScenarioSuffix(username, this.scenarioSuffix));
+    assert.equal(data.username, username);
     assert.equal(data.role, 'CLIENT');
     assert.equal(data.status, 'ACTIVE');
     assert.notEqual(data.id, undefined, 'Registration response should include an account ID');
@@ -199,6 +191,9 @@ Then(
     assert.equal(this.apiResponse.status(), status);
     const body = responseBody(this);
     assert.equal(body.success, false);
+    if (status === 400) {
+      assert.equal(body.message, 'Validation failed');
+    }
     const errors = record(body.errors, 'Registration validation errors');
     assert.equal(errors[field], message);
   },
